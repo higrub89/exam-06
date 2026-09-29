@@ -5,12 +5,13 @@
 #include <sys/socket.h>
 #include <netinet/in.h>
 
-int count = 0, max_fd = 0, ids[65536];
+int count = 0, max_fd = 0, sockfd = 0;
+int ids[65536];
 char *msgs[65536];
 fd_set rfds, wfds, afds;
-char buf_read[1001], buf_write[42];
+char buf_read[1001], buf_write[128];
 
-void fatal() 
+void fatal(void) 
 {
 	write(2, "Fatal error\n", 12);
 	exit(1);
@@ -31,7 +32,7 @@ int extract_message(char **buf, char **msg)
 		{
 			newbuf = calloc(1, sizeof(*newbuf) * (strlen(*buf + i + 1) + 1));
 			if (newbuf == 0)
-				return (-1);
+				fatal();
 			strcpy(newbuf, *buf + i + 1);
 			*msg = *buf;
 			(*msg)[i + 1] = 0;
@@ -54,7 +55,7 @@ char *str_join(char *buf, char *add)
 		len = strlen(buf);
 	newbuf = malloc(sizeof(*newbuf) * (len + strlen(add) + 1));
 	if (newbuf == 0)
-		return (0);
+		fatal();
 	newbuf[0] = 0;
 	if (buf != 0)
 		strcat(newbuf, buf);
@@ -66,19 +67,23 @@ char *str_join(char *buf, char *add)
 void notify(int author, char *str) 
 {
 	for (int fd = 0; fd <= max_fd; fd++)
-		if (FD_ISSET(fd, &wfds) && fd != author)
+	{
+		if (FD_ISSET(fd, &wfds) && fd != author && fd != sockfd)
 			send(fd, str, strlen(str), 0);
+	}
 }
 
-int main(int ac, char **av) {
+int main(int ac, char **av) 
+{
 	if (ac != 2) 
 	{
 		write(2, "Wrong number of arguments\n", 26);
 		exit(1);
 	}
 
-	int sockfd = socket(AF_INET, SOCK_STREAM, 0);
-	if (sockfd < 0) fatal();
+	sockfd = socket(AF_INET, SOCK_STREAM, 0);
+	if (sockfd < 0) 
+		fatal();
 
 	struct sockaddr_in serv;
 	bzero(&serv, sizeof(serv));
@@ -86,8 +91,9 @@ int main(int ac, char **av) {
 	serv.sin_addr.s_addr = htonl(2130706433);
 	serv.sin_port = htons(atoi(av[1]));
 
-	if (bind(sockfd, (const struct sockaddr *)&serv, sizeof(serv)) || listen(sockfd, 128)) fatal();
-	
+	if (bind(sockfd, (const struct sockaddr *)&serv, sizeof(serv)) < 0 || listen(sockfd, 128) < 0) 
+		fatal();
+
 	FD_ZERO(&afds);
 	FD_SET(sockfd, &afds);
 	max_fd = sockfd;
@@ -95,12 +101,14 @@ int main(int ac, char **av) {
 	while (1) 
 	{
 		rfds = wfds = afds;
-		if (select(max_fd + 1, &rfds, &wfds, NULL, NULL) < 0) fatal();
-		
+		if (select(max_fd + 1, &rfds, &wfds, NULL, NULL) < 0) 
+			fatal();
+
 		for (int fd = 0; fd <= max_fd; fd++) 
 		{
-			if (!FD_ISSET(fd, &rfds)) continue;
-			
+			if (!FD_ISSET(fd, &rfds)) 
+				continue;
+
 			if (fd == sockfd) 
 			{
 				int cli = accept(sockfd, NULL, NULL);
@@ -123,13 +131,14 @@ int main(int ac, char **av) {
 					sprintf(buf_write, "server: client %d just left\n", ids[fd]);
 					notify(fd, buf_write);
 					free(msgs[fd]);
+					msgs[fd] = NULL;
 					FD_CLR(fd, &afds);
 					close(fd);
 					break;
 				}
 				buf_read[read_bytes] = '\0';
 				msgs[fd] = str_join(msgs[fd], buf_read);
-				
+
 				char *msg;
 				while (extract_message(&msgs[fd], &msg)) 
 				{
