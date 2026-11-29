@@ -2,6 +2,7 @@
 #include <unistd.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <sys/socket.h>
 #include <netinet/in.h>
 #include <sys/select.h>
 
@@ -19,7 +20,7 @@ void	notify(int sender, char *s)
 {
 	for (int fd = 0; fd <= max_fd; fd++)
 		if (FD_ISSET(fd, &wfds) && fd != sender)
-			send(fd, s, strlen(s), 0);
+			send(fd, s, strlen(s), MSG_NOSIGNAL);
 }
 
 int	extract_message(char **buf, char **msg)
